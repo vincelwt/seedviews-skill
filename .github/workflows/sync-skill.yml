@@ -1,0 +1,25 @@
+name: Sync SKILL.md
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the live SKILL.md
+        run: |
+          curl -fsS --max-time 30 https://seedviews.com/SKILL.md -o SKILL.md.new
+          head -1 SKILL.md.new | grep -qx -- '---'
+          grep -q '^name: seedviews$' SKILL.md.new
+          mv SKILL.md.new SKILL.md
+      - name: Commit if it changed
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name "Vincelwt"
+          git config user.email "vincelwt@users.noreply.github.com"
+          git commit -am "Sync SKILL.md from seedviews.com"
+          git push
