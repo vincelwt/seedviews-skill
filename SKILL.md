@@ -12,13 +12,13 @@ SeedViews finds small creators in an app's niche, offers them a paid job at the 
 1. Find the app's App Store or Google Play link. If you do not know it, ask your person. Nothing else is required: niche, language, countries, a brief and the opening message are drafted from the store listing.
 2. Dry run first. Call `cast` with `dry_run: true`. It saves nothing, contacts nobody and costs nothing. Show your person who SeedViews will look for, the brief, the opening message (`opening_message_preview`), the price per video and the total. There is no creator count yet: the shortlist is built by hand after payment (`shortlist` in the answer says how).
 3. Create the casting: the same call without `dry_run`. This only makes a draft. Keep `id`, and keep `casting_token` if you have no API key (it is shown once).
-4. Give your person `pay_url` and say exactly what it will charge: creator pay plus 5%, collected now, with anything unused refunded automatically. On a casting made with an API key, `pay_url` is a page that takes the payment directly, with no sign-in. On one made without a key it is the same link as `claim_url`, where your person signs in first. Paying does not approve the brief. The plan is separate and starts only when the first video is live. Nobody is contacted before your person pays.
+4. Give your person `pay_url` and say exactly what it will charge. Due when they pay: creator pay plus 5% (anything unused is refunded automatically), and $99 for the first month of the Starter plan if their account has no active plan. `due_now_usd` in the answer is that total; on a draft made without an API key the account is not known yet, so it is null and you give both `due_now_without_active_plan_usd` and `due_now_with_active_plan_usd`. On a casting made with an API key, `pay_url` is a page that takes the payment directly, with no sign-in. On one made without a key it is the same link as `claim_url`, where your person signs in first. Paying does not approve the brief. Before they pay, also tell them what comes later: the plan renews at $99 one month after that payment, when first videos may be only days old, then every month until they cancel it in the dashboard, which they can do any time. In a month with more than 30 videos live, the plan moves to Growth ($249) and the $150 difference is charged that day. If the casting is rejected in review, or closes with no video live, within the plan's first month, and no other casting of theirs was paid or had a video live in it, the $99 is refunded by itself and the plan ends; after that month it stays paid. A cancelled plan never starts again by itself: only a later casting payment does, with a new first month. `plan.charges` in the `cast` answer says the same. Nobody is contacted before your person pays.
 5. After payment, call `send_offers` (or `POST /castings/{id}/send-offers`). This approves the brief and the opening message together and starts outreach to real people. Confirm both with your person first.
 6. Check back once a day, do not poll. A yes takes days. `get_results` gives `needs_person`, what a human must do next, in one sentence. When it names a deadline (a checked video counts as approved 48 hours after its check), act that same day. Or set `notify_url` and SeedViews tells you when something needs doing.
 7. When a video is checked, ask your person, then approve it (`check_video` with `approve: true`) or send it back with a reason. Approve payouts (`pay_creator`) only after asking, unless your person told you otherwise.
 8. Fetch results (`get_results`) and the original files (`get_files`).
 
-Example for "recruit 3 UGC creators for my app at $25 a video": creator pay 3 x $25 = $75, plus $3.75 (5%), so $78.75 is collected before any offer goes out. The Starter plan, $99 a month, starts when the first video is live.
+Example for "recruit 3 UGC creators for my app at $25 a video": creator pay 3 x $25 = $75, plus $3.75 (5%), so $78.75 for the casting. An account with no active plan pays $78.75 + $99 = $177.75 when it pays, before any offer goes out; one whose plan is active pays $78.75. The plan then renews at $99 one month after that payment, monthly until cancelled.
 
 ## Way 1: MCP
 
@@ -41,7 +41,7 @@ Dry run (no key, nothing saved):
 ```
 curl -s https://api.seedviews.com/castings -H 'content-type: application/json' \
   -d '{"store_url":"https://apps.apple.com/app/id123456789","price_usd":25,"creators":3,"dry_run":true}'
-# -> {"dry_run":true,"casting":{...},"total_usd":78.75,"creator_pay_usd":75,"fee_usd":3.75,"plan":{...},"timeline":...,"next":...}
+# -> {"dry_run":true,"casting":{...},"total_usd":78.75,"creator_pay_usd":75,"fee_usd":3.75,"due_now_usd":null,"due_now_without_active_plan_usd":177.75,"due_now_with_active_plan_usd":78.75,"plan":{"charges":[...],...},"timeline":...,"next":...}
 ```
 
 Create the draft without an API key:
@@ -99,8 +99,12 @@ On an API key `429`, wait until the reset time in the message (`Retry-After` giv
 ## Prices
 
 - Starter: $99 a month, up to 30 videos live in a month.
-- Growth: $249 a month, up to 100 videos live in a month. A month where the 31st video goes live is billed at Growth by itself.
-- The plan starts when the first video is live. Monthly, cancel any time.
+- Growth: $249 a month, up to 100 videos live in a month. A month where the 31st video goes live is billed at Growth by itself: the $150 difference is charged that day.
+- The plan's first month, $99, is paid together with a casting when the account has no active plan. The plan renews at $99 one month after that payment, then every month until they cancel it in the dashboard. Monthly, cancel any time.
+- If that casting is rejected in review, or closes with no video live, within the plan's first month, and no other casting of the account was paid or had a video live in it, the $99 is refunded by itself and the plan ends; after that month it stays paid. A cancelled plan never starts again by itself.
+- A plan with a failed payment, or one set to end, is not charged again with a casting: the casting costs creator pay plus 5% only. Once the plan has ended, the next casting includes a new first month.
+- A casting created before this rule keeps the terms it was shown: its payment has no plan line, and for an account that never had a plan, the plan starts at its first live video. `plan_terms` is `first_video` on those, `upfront` on the others.
+- SeedViews emails the account at every plan charge (the start with the casting payment and the next charge date, the Growth difference, each renewal, a first month refunded, and any charge that failed), once when a month nears 30 videos live, and a few days before a renewal that follows a period with no live video and no running casting.
 - Your person names one price per video for a casting. Creators take it or pass. A higher price gets more yeses.
 - 5% on creator pay, which covers card and payout fees. No per-video fee and nothing tied to views.
 - Creator pay plus 5% is collected before offers go out. What is not used is refunded automatically when the casting closes.
@@ -189,7 +193,7 @@ const ok = Math.abs(Date.now() / 1000 - Number(t)) < 300 && timingSafeEqual(Buff
 - If the video or its payment is still waiting for approval about 12 hours before that deadline, SeedViews sends the customer one email reminder and posts `video.approval_reminder` if `notify_url` is set.
 - Once a video is approved, the creator is paid within 72 hours of the check, in their own country.
 - A monthly spending limit can be set in the settings; automatic funding never goes above it.
-- Auto-fund is off by default. Only a signed-in person can switch it on; until then, money moves only when your person pays through the link.
+- Auto-fund is off by default. Only a signed-in person can switch it on; until then, money moves only when your person pays through the link. Auto-fund never pays a plan's first month: when the account has no active plan, your person pays through the link. The spending limit counts creator pay plus 5% only.
 
 ## What your person gets
 
