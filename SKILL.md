@@ -116,6 +116,7 @@ On an API key `429`, wait until the reset time in the message (`Retry-After` giv
 - It gets faster as the roster of creators grows.
 - The shortlist is built by hand after payment, from small accounts in the niche: several times as many creators as places. There is no count before that.
 - A creator has `deadline_days` from their yes to post. An open casting with places still empty after 45 days stops looking and refunds those places. Unused creator pay is refunded when the casting closes.
+- When a creator's deadline (`due_at`) passes with nothing posted, their place ends and their videos are dropped; while the casting is open, the place can go to another creator. With at least one video posted, the others stay open 7 more days; what is still not posted then is dropped. `drops_at`, on the creator and on each `awaited` video, says when: the deadline while nothing is posted, 7 days after it once a video is. A dropped video's pay plus 5% is refunded when the casting closes. SeedViews emails the account when the deadline passes with videos still to come and when videos are dropped, and posts `creator.past_deadline` and `videos.dropped` if `notify_url` is set.
 
 ## What the states mean
 
@@ -137,7 +138,7 @@ Creator `state`:
 
 `review_status`: every casting is screened against the list under "Not accepted". `clear` or `approved` is fine. `flagged` means a person at SeedViews looks at it first, usually within a day; your person can still pay, nobody is contacted until it is approved, and a rejected casting is refunded in full.
 
-Video `status`: `awaited`, `submitted`, `checked`, `approved`, `paid`, or `void` (will not be delivered; its money is refunded when the casting closes). A video sent back returns to `awaited` with the reason.
+Video `status`: `awaited`, `submitted`, `checked`, `approved`, `paid`, or `void` (dropped: will not be delivered). A video sent back returns to `awaited` with the reason. An `awaited` video has `drops_at`, when it is dropped if still not posted. A `void` video has `refund_usd`, its pay plus 5%, refunded when the casting closes; it is null when its creator passed, as their place goes back to the casting and only the money no creator uses is refunded.
 
 Payout `status` (in `videos[].payout`, with its `id`): `awaiting_approval` (needs a yes), `pending` (approved, about to be sent), `sent`, `paid`, `failed`. Approving a video creates its payout. With payment approval on, that payout starts as `awaiting_approval` and needs its own call (`pay_creator`, or `POST /castings/$ID/payouts/$PAYOUT/approve` with the id from `videos[].payout.id`). It is sent once the creator has added their bank details.
 
@@ -172,7 +173,7 @@ Optional: set `notify_url` (https) on `POST /castings`, `send_offers`, or `PATCH
 {"id":"...","type":"video.awaiting_approval","casting_id":"...","video_id":"...","deadline":"2026-11-23T10:00:00.000Z","needs_person":"A person should approve or reject 1 checked video on ... before ...","created_at":"..."}
 ```
 
-- `type`: `casting.funded`, `casting.opened`, `creator.signed`, `video.awaiting_approval` (with `video_id` and `deadline`), `payout.awaiting_approval` (with `payout_id` and `deadline`), `video.approval_reminder` (with `video_id` and `deadline`, plus `payout_id` if payment is waiting), `casting.closed`.
+- `type`: `casting.funded`, `casting.opened`, `creator.signed`, `video.awaiting_approval` (with `video_id` and `deadline`), `payout.awaiting_approval` (with `payout_id` and `deadline`), `video.approval_reminder` (with `video_id` and `deadline`, plus `payout_id` if payment is waiting), `creator.past_deadline` (a deadline passed with videos still not posted: `creator_id`, their `video_ids`, `drops_at`, and `refund_usd` if none of them is posted by then), `videos.dropped` (`creator_id`, `video_ids`, `refund_usd`, `reason`: `nothing_posted` or `not_posted_in_time`, and `place_open`: true when the place went back to an open casting, where another creator can take it and be paid from that money), `casting.closed`. `creator_id` is the creator's `id` in the casting.
 - `needs_person` is the casting's own at that moment, or null. No creator details are sent: read the casting for the rest.
 - Check every delivery. The `seedviews-signature` header is `t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` keyed with `notify_secret`. Compare in constant time and drop anything older than 5 minutes.
 - Answer with a 2xx within 5 seconds. A timeout or a 5xx is tried again after 1 and 10 minutes, then dropped. Redirects are not followed. The same `id` can come twice: ignore repeats.
